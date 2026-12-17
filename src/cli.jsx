@@ -6,7 +6,8 @@
 
 import React, { useState, useEffect, useMemo, useReducer } from "react";
 import { render, Box, Text, useApp, useInput, useStdout } from "ink";
-import { searchByOwner, searchByAddress, getByRowid, totalCount } from "./db.mjs";
+import { searchByOwner, searchByAddress, getByRowid, streetViewsFor, totalCount } from "./db.mjs";
+import { hyperlink, openUrl as openInBrowser, recordLinks } from "./links.mjs";
 
 // ---------- formatting helpers ----------
 const usd = (v) =>
@@ -34,8 +35,7 @@ function Row({ label, value }) {
   );
 }
 
-function Detail({ rowid }) {
-  const r = useMemo(() => getByRowid(rowid), [rowid]);
+function Detail({ record: r, links, opened }) {
   if (!r) return <Text color="red">Record not found.</Text>;
 
   const owner = [r.OwnerName1, r.OwnerName2].filter(has).join("  •  ");
@@ -87,9 +87,26 @@ function Detail({ rowid }) {
         />
         <Row label="Last sale" value={`${date(r.LastSaleDate)}   ${usd(r.SalePrice)}`} />
         <Row label="Coordinates" value={has(r.Latitude) ? `${r.Latitude}, ${r.Longitude}` : "—"} />
+        {links.map((l) => (
+          <Row
+            key={l.key}
+            label={l.label}
+            value={
+              <>
+                <Text color="blue" underline>
+                  {hyperlink(l.text, l.url)}
+                </Text>
+                <Text color="gray">{`   ${l.key} to open`}</Text>
+              </>
+            }
+          />
+        ))}
       </Box>
       <Box marginTop={1}>
-        <Text color="gray">Esc / ← back to results · Ctrl+C quit</Text>
+        <Text color="gray">
+          {opened ? `Opened ${opened} in your browser · ` : ""}
+          {links.map((l) => `${l.key} ${l.label} · `).join("")}Esc / ← back to results · Ctrl+C quit
+        </Text>
       </Box>
     </Box>
   );
@@ -245,7 +262,7 @@ function useTerminalSize() {
 }
 
 // ---------- app ----------
-export function App({ total }) {
+export function App({ total, openUrl = openInBrowser }) {
   const { exit } = useApp();
   const { rows: termRows, columns: termCols } = useTerminalSize();
   const [{ value: query, cursor }, edit] = useReducer(editLine, { value: "", cursor: 0 });
@@ -254,6 +271,12 @@ export function App({ total }) {
   const [mode, setMode] = useState("search"); // "search" | "detail"
   const [searchBy, setSearchBy] = useState("owner"); // "owner" | "address"
   const [detailRowid, setDetailRowid] = useState(null);
+  const [opened, setOpened] = useState(null); // label of the last link opened
+  const record = useMemo(
+    () => (detailRowid == null ? null : getByRowid(detailRowid)),
+    [detailRowid],
+  );
+  const links = useMemo(() => recordLinks(record, record && streetViewsFor(record)), [record]);
 
   // How many result rows fit. Every line in search mode is held to one terminal
   // line, so the budget is exact: title, blank, search box, "Searching by", blank,
@@ -286,7 +309,17 @@ export function App({ total }) {
     }
     const mouse = parseMouse(input);
     if (mode === "detail") {
-      if (!mouse && (key.escape || key.leftArrow)) setMode("search");
+      if (mouse) return;
+      if (key.escape || key.leftArrow) {
+        setMode("search");
+        setOpened(null);
+        return;
+      }
+      const link = !key.ctrl && !key.meta && links.find((l) => l.key === input.toLowerCase());
+      if (link) {
+        openUrl(link.url);
+        setOpened(link.label);
+      }
       return;
     }
     if (mouse) {
@@ -360,7 +393,7 @@ export function App({ total }) {
           <Results rows={rows} selected={selected} windowSize={windowSize} />
         </>
       ) : (
-        <Detail rowid={detailRowid} />
+        <Detail record={record} links={links} opened={opened} />
       )}
     </Box>
   );

@@ -123,6 +123,12 @@ bun run search          # or: bun run start  /  ./src/cli.jsx
   click a result to open it. While the results list is up the app takes the
   mouse, so hold `Shift` (`Option` in iTerm/Terminal.app) to select text; the
   detail view leaves the mouse to the terminal.
+- The detail view links to **Google Street View** of the front of the house
+  (from its street) and of the back (from the alley, where there is one), and
+  to the county's own **property record** (Ramsey's Beacon report or
+  Hennepin's Property Information Search). Click a link where the terminal
+  supports hyperlinks, or press `s` (front), `a` (alley) or `r` (county
+  record) to open it in the browser.
 - `Esc` / `←` to go back to the results, `Ctrl+C` to quit.
 
 ## Updating the data

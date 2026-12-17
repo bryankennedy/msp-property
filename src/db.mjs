@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { parseAddress, streetViews } from "./streetview.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const DB_PATH = join(__dirname, "..", "data", "parcels.db");
@@ -80,6 +81,45 @@ export function searchByAddress(input, limit = 200) {
     LIMIT ?
   `);
   return stmt.all(q, limit);
+}
+
+// Parcels on the same street as `street`, near the point (lat, lng) and with a
+// house number within `span` of `number`: { number, lat, lng } for each. The
+// Street View link uses them to find the street in front of a parcel. The
+// trigram index finds the street; the address must then match it exactly.
+export function streetNeighbours({ County, lat, lng, number, street }, span = 200) {
+  const phrase = `"${String(street).replace(/"/g, "")}"`;
+  const rows = open()
+    .query(
+      `
+    SELECT p."SiteAddress" AS addr, p."Latitude" AS lat, p."Longitude" AS lng
+    FROM parcels_addr_fts f
+    JOIN parcels p ON p.rowid = f.rowid
+    WHERE parcels_addr_fts MATCH ?
+      AND p."County" = ?
+      AND p."Latitude" BETWEEN ? AND ?
+      AND p."Longitude" BETWEEN ? AND ?
+  `,
+    )
+    .all(phrase, County, lat - 0.005, lat + 0.005, lng - 0.007, lng + 0.007);
+  const out = [];
+  for (const row of rows) {
+    const a = parseAddress(row.addr);
+    if (a && a.street === street && Math.abs(a.number - number) <= span) {
+      out.push({ number: a.number, lat: row.lat, lng: row.lng });
+    }
+  }
+  return out;
+}
+
+// Front and back Street View viewpoints for record `r`, or null (see
+// streetViews in streetview.mjs).
+export function streetViewsFor(r) {
+  const a = parseAddress(r?.SiteAddress);
+  const lat = Number(r?.Latitude);
+  const lng = Number(r?.Longitude);
+  if (!a || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return streetViews(r, streetNeighbours({ County: r.County, lat, lng, ...a }));
 }
 
 // Full record for one parcel (all stored fields).
